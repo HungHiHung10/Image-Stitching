@@ -1,15 +1,15 @@
-#include "gpu_backend.cuh"
-#include "logging.h"
+#include "cuda/backend.cuh"
+#include "cuda/kernel_utils.cuh"
 
 namespace {
+using cuda_detail::blocks_for;
+using cuda_detail::check_launch;
 
 constexpr int kThreads = 256;
-constexpr int kScanThreads = 1024;
 constexpr int kSeamThreads = 1024;
 constexpr int kTile = 16;
 constexpr int kExposureTerms = 12;
 constexpr int kErrorTerms = 2;
-constexpr int kRefitOk = 2;
 
 struct Mat3 {
     double m[9];
@@ -30,53 +30,9 @@ struct BlendParams {
     double bias[3];
 };
 
-struct Chunk {
-    int begin;
-    int end;
-    int offset;
-    int total;
-};
-
 __global__ void prepare_warp(GpuImage a, GpuImage b, Mat3 h, GpuWarpSetup* setup) {
     setup->layout = hd::canvas_layout(h.m, a.width, a.height, b.width, b.height);
     setup->invertible = hd::invert_h(h.m, setup->h_inv);
-}
-
-int blocks_for(long long count, int threads) {
-    return static_cast<int>((count + threads - 1) / threads);
-}
-
-void check_launch() {
-    CHECK_CUDA(cudaGetLastError());
-}
-
-__device__ int block_exclusive_scan(int value, int* scratch, int& total) {
-    const int tid = threadIdx.x;
-    const int threads = blockDim.x;
-    scratch[tid] = value;
-    __syncthreads();
-    for (int offset = 1; offset < threads; offset <<= 1) {
-        const int addend = tid >= offset ? scratch[tid - offset] : 0;
-        __syncthreads();
-        scratch[tid] += addend;
-        __syncthreads();
-    }
-    total = scratch[threads - 1];
-    const int exclusive = scratch[tid] - value;
-    __syncthreads();
-    return exclusive;
-}
-
-__device__ Chunk ordered_chunk(const int* flags, int count, int* scratch) {
-    const int threads = blockDim.x;
-    const int per_thread = (count + threads - 1) / threads;
-    Chunk chunk;
-    chunk.begin = hd::min_of(count, static_cast<int>(threadIdx.x) * per_thread);
-    chunk.end = hd::min_of(count, chunk.begin + per_thread);
-    int local = 0;
-    for (int i = chunk.begin; i < chunk.end; ++i) local += flags[i] != 0;
-    chunk.offset = block_exclusive_scan(local, scratch, chunk.total);
-    return chunk;
 }
 
 template <int Terms>
@@ -106,186 +62,6 @@ __device__ bool sample_position(long long sample, int grid_w, int grid_h, const 
     ax = px - g.offset_x;
     ay = py - g.offset_y;
     return true;
-}
-
-__global__ void match_forward_kernel(const Descriptor256* desc_a, int count_a,
-                                     const Descriptor256* desc_b, int count_b,
-                                     int* best_index, int* best_distance, int* second_distance) {
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= count_a) return;
-    const Descriptor256 query = desc_a[i];
-    int best = 256, second = 256, index = -1;
-    for (int j = 0; j < count_b; ++j)
-        hd::match_keep_top2(hd::hamming256(query.data, desc_b[j].data), j, best, second, index);
-    best_index[i] = index;
-    best_distance[i] = best;
-    second_distance[i] = second;
-}
-
-__global__ void match_reverse_kernel(const Descriptor256* desc_a, int count_a,
-                                     const Descriptor256* desc_b, int count_b, int* reverse_index) {
-    const int j = blockIdx.x * blockDim.x + threadIdx.x;
-    if (j >= count_b) return;
-    const Descriptor256 query = desc_b[j];
-    int best = 256, index = -1;
-    for (int i = 0; i < count_a; ++i)
-        hd::match_keep_best(hd::hamming256(query.data, desc_a[i].data), i, best, index);
-    reverse_index[j] = index;
-}
-
-__global__ void match_flag_kernel(int count_a, const int* best_index, const int* best_distance,
-                                  const int* second_distance, const int* reverse_index,
-                                  float ratio_threshold, int* flags) {
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= count_a) return;
-    const int j = best_index[i];
-    flags[i] = hd::match_passes_ratio(j, best_distance[i], second_distance[i], ratio_threshold) &&
-               reverse_index[j] == i;
-}
-
-__global__ void compact_matches_kernel(const int* flags, int count, const int* best_index,
-                                       const int* best_distance, Match* matches, int* match_count) {
-    __shared__ int scratch[kScanThreads];
-    const Chunk chunk = ordered_chunk(flags, count, scratch);
-    int out = chunk.offset;
-    for (int i = chunk.begin; i < chunk.end; ++i) {
-        if (!flags[i]) continue;
-        matches[out].queryIdx = i;
-        matches[out].trainIdx = best_index[i];
-        matches[out].distance = best_distance[i];
-        ++out;
-    }
-    if (threadIdx.x == 0) *match_count = chunk.total;
-}
-
-__global__ void compact_indices_kernel(const int* flags, int count, int* indices, int* index_count) {
-    __shared__ int scratch[kScanThreads];
-    const Chunk chunk = ordered_chunk(flags, count, scratch);
-    int out = chunk.offset;
-    for (int i = chunk.begin; i < chunk.end; ++i)
-        if (flags[i]) indices[out++] = i;
-    if (threadIdx.x == 0) *index_count = chunk.total;
-}
-
-__global__ void gather_points_kernel(const Keypoint* keypoints_a, const Keypoint* keypoints_b,
-                                     const Match* matches, int count, float* src, float* dst) {
-    const int k = blockIdx.x * blockDim.x + threadIdx.x;
-    if (k >= count) return;
-    const Keypoint& b = keypoints_b[matches[k].trainIdx];
-    const Keypoint& a = keypoints_a[matches[k].queryIdx];
-    src[2 * k] = b.x;
-    src[2 * k + 1] = b.y;
-    dst[2 * k] = a.x;
-    dst[2 * k + 1] = a.y;
-}
-
-__global__ void hypothesis_kernel(const float* src, const float* dst, int count, int iterations,
-                                  uint32_t seed, GpuModel* models, int* valid) {
-    const int iter = blockIdx.x * blockDim.x + threadIdx.x;
-    if (iter >= iterations) return;
-    int sample[4];
-    bool ok = hd::ransac_sample(seed, static_cast<uint32_t>(iter), static_cast<uint32_t>(count), sample);
-    if (ok) {
-        float s[8], d[8];
-        for (int k = 0; k < 4; ++k) {
-            s[2 * k] = src[2 * sample[k]];
-            s[2 * k + 1] = src[2 * sample[k] + 1];
-            d[2 * k] = dst[2 * sample[k]];
-            d[2 * k + 1] = dst[2 * sample[k] + 1];
-        }
-        GpuModel& model = models[iter];
-        ok = hd::dlt_fit(s, d, 4, model.h) && hd::invert_h(model.h, model.h_inv);
-    }
-    valid[iter] = ok ? 1 : 0;
-}
-
-__global__ void score_kernel(const float* src, const float* dst, int count, const GpuModel* models,
-                             const int* valid, float threshold_sq, int* scores) {
-    __shared__ double h[9];
-    __shared__ double h_inv[9];
-    __shared__ int partial[kThreads];
-    const int iter = blockIdx.x;
-    const int tid = threadIdx.x;
-    if (!valid[iter]) {
-        if (tid == 0) scores[iter] = 0;
-        return;
-    }
-    if (tid < 9) h[tid] = models[iter].h[tid];
-    else if (tid < 18) h_inv[tid - 9] = models[iter].h_inv[tid - 9];
-    __syncthreads();
-    int local = 0;
-    for (int k = tid; k < count; k += kThreads) {
-        const double error = hd::symmetric_error_sq(h, h_inv, dst[2 * k], dst[2 * k + 1], src[2 * k], src[2 * k + 1]);
-        local += hd::is_inlier(error, threshold_sq) ? 1 : 0;
-    }
-    partial[tid] = local;
-    __syncthreads();
-    for (int stride = kThreads / 2; stride > 0; stride >>= 1) {
-        if (tid < stride) partial[tid] += partial[tid + stride];
-        __syncthreads();
-    }
-    if (tid == 0) scores[iter] = partial[0];
-}
-
-__device__ bool better_score(int score, int iter, int best_score, int best_iter) {
-    return score > best_score || (score == best_score && iter < best_iter);
-}
-
-__global__ void select_kernel(const int* scores, int iterations, int* best_iter, int* best_score) {
-    __shared__ int top_scores[kScanThreads];
-    __shared__ int top_iters[kScanThreads];
-    const int tid = threadIdx.x;
-    int score = -1, iter = iterations;
-    for (int i = tid; i < iterations; i += kScanThreads) {
-        if (better_score(scores[i], i, score, iter)) {
-            score = scores[i];
-            iter = i;
-        }
-    }
-    top_scores[tid] = score;
-    top_iters[tid] = iter;
-    __syncthreads();
-    for (int stride = kScanThreads / 2; stride > 0; stride >>= 1) {
-        if (tid < stride && better_score(top_scores[tid + stride], top_iters[tid + stride],
-                                         top_scores[tid], top_iters[tid])) {
-            top_scores[tid] = top_scores[tid + stride];
-            top_iters[tid] = top_iters[tid + stride];
-        }
-        __syncthreads();
-    }
-    if (tid == 0) {
-        *best_iter = top_iters[0];
-        *best_score = top_scores[0];
-    }
-}
-
-__global__ void inlier_flag_kernel(const float* src, const float* dst, int count, const GpuModel* model,
-                                   float threshold_sq, int* flags) {
-    const int k = blockIdx.x * blockDim.x + threadIdx.x;
-    if (k >= count) return;
-    const double error = hd::symmetric_error_sq(model->h, model->h_inv, dst[2 * k], dst[2 * k + 1],
-                                                src[2 * k], src[2 * k + 1]);
-    flags[k] = hd::is_inlier(error, threshold_sq) ? 1 : 0;
-}
-
-__global__ void gather_inliers_kernel(const float* src, const float* dst, const int* inliers, int count,
-                                      float* inlier_src, float* inlier_dst) {
-    const int t = blockIdx.x * blockDim.x + threadIdx.x;
-    if (t >= count) return;
-    const int k = inliers[t];
-    inlier_src[2 * t] = src[2 * k];
-    inlier_src[2 * t + 1] = src[2 * k + 1];
-    inlier_dst[2 * t] = dst[2 * k];
-    inlier_dst[2 * t + 1] = dst[2 * k + 1];
-}
-
-__global__ void refit_kernel(const float* inlier_src, const float* inlier_dst, int count,
-                             GpuModel* model, int* status) {
-    if (blockIdx.x != 0 || threadIdx.x != 0) return;
-    int result = 0;
-    if (hd::dlt_fit(inlier_src, inlier_dst, count, model->h))
-        result = hd::invert_h(model->h, model->h_inv) ? kRefitOk : 1;
-    *status = result;
 }
 
 __global__ void exposure_stats_kernel(WarpGeometry g, int grid_w, int grid_h, double* partial_sums,
@@ -472,123 +248,7 @@ __global__ void warp_blend_kernel(WarpGeometry g, BlendParams p, const int* seam
                          panorama + (static_cast<size_t>(py) * g.width + px) * 3);
 }
 
-}
-
-int GpuBackend::read_counter(Counter slot, cudaStream_t stream) const {
-    int value = 0;
-    CHECK_CUDA(cudaMemcpyAsync(&value, counters_.data() + slot, sizeof(int), cudaMemcpyDeviceToHost, stream));
-    CHECK_CUDA(cudaStreamSynchronize(stream));
-    return value;
-}
-
-int GpuBackend::match(const GpuFeatures& a, const GpuFeatures& b, cudaStream_t stream) {
-    if (a.count <= 0 || b.count <= 0) return 0;
-    counters_.reserve(kCounterSlots);
-    forward_index_.reserve(a.count);
-    forward_best_.reserve(a.count);
-    forward_second_.reserve(a.count);
-    flags_.reserve(a.count);
-    matches_.reserve(a.count);
-    reverse_index_.reserve(b.count);
-
-    match_forward_kernel<<<blocks_for(a.count, kThreads), kThreads, 0, stream>>>(
-        a.descriptors, a.count, b.descriptors, b.count,
-        forward_index_.data(), forward_best_.data(), forward_second_.data());
-    check_launch();
-    match_reverse_kernel<<<blocks_for(b.count, kThreads), kThreads, 0, stream>>>(
-        a.descriptors, a.count, b.descriptors, b.count, reverse_index_.data());
-    check_launch();
-    match_flag_kernel<<<blocks_for(a.count, kThreads), kThreads, 0, stream>>>(
-        a.count, forward_index_.data(), forward_best_.data(), forward_second_.data(),
-        reverse_index_.data(), cfg::kRatioThreshold, flags_.data());
-    check_launch();
-    compact_matches_kernel<<<1, kScanThreads, 0, stream>>>(
-        flags_.data(), a.count, forward_index_.data(), forward_best_.data(),
-        matches_.data(), counters_.data() + kMatchCount);
-    check_launch();
-    return read_counter(kMatchCount, stream);
-}
-
-int GpuBackend::collect_inliers(const GpuModel* model, int match_count, DeviceBuffer<int>& out, Counter slot,
-                                cudaStream_t stream) {
-    const float threshold_sq = cfg::kInlierThresholdPx * cfg::kInlierThresholdPx;
-    inlier_flag_kernel<<<blocks_for(match_count, kThreads), kThreads, 0, stream>>>(
-        src_points_.data(), dst_points_.data(), match_count, model, threshold_sq, flags_.data());
-    check_launch();
-    compact_indices_kernel<<<1, kScanThreads, 0, stream>>>(
-        flags_.data(), match_count, out.data(), counters_.data() + slot);
-    check_launch();
-    return read_counter(slot, stream);
-}
-
-bool GpuBackend::estimate_homography(const GpuFeatures& a, const GpuFeatures& b, const Match* matches,
-                                     int match_count, Homography3x3& h, int& inlier_count,
-                                     cudaStream_t stream) {
-    inlier_count = 0;
-    if (match_count < 4) return false;
-    const int iterations = cfg::kRansacIters;
-    const float threshold_sq = cfg::kInlierThresholdPx * cfg::kInlierThresholdPx;
-    counters_.reserve(kCounterSlots);
-    src_points_.reserve(2 * static_cast<size_t>(match_count));
-    dst_points_.reserve(2 * static_cast<size_t>(match_count));
-    inlier_src_.reserve(2 * static_cast<size_t>(match_count));
-    inlier_dst_.reserve(2 * static_cast<size_t>(match_count));
-    flags_.reserve(match_count);
-    inliers_.reserve(match_count);
-    refined_inliers_.reserve(match_count);
-    models_.reserve(iterations);
-    valid_.reserve(iterations);
-    scores_.reserve(iterations);
-    current_model_.reserve(1);
-    refined_model_.reserve(1);
-
-    gather_points_kernel<<<blocks_for(match_count, kThreads), kThreads, 0, stream>>>(
-        a.keypoints, b.keypoints, matches, match_count, src_points_.data(), dst_points_.data());
-    check_launch();
-    hypothesis_kernel<<<blocks_for(iterations, kThreads), kThreads, 0, stream>>>(
-        src_points_.data(), dst_points_.data(), match_count, iterations, cfg::kRansacSeed,
-        models_.data(), valid_.data());
-    check_launch();
-    score_kernel<<<iterations, kThreads, 0, stream>>>(
-        src_points_.data(), dst_points_.data(), match_count, models_.data(), valid_.data(),
-        threshold_sq, scores_.data());
-    check_launch();
-    select_kernel<<<1, kScanThreads, 0, stream>>>(
-        scores_.data(), iterations, counters_.data() + kBestIter, counters_.data() + kBestScore);
-    check_launch();
-    int best[2];
-    CHECK_CUDA(cudaMemcpyAsync(best, counters_.data() + kBestIter, sizeof(best), cudaMemcpyDeviceToHost, stream));
-    CHECK_CUDA(cudaStreamSynchronize(stream));
-    const int best_iter = best[0];
-    const int best_score = best[1];
-    if (best_score < 4) return false;
-
-    CHECK_CUDA(cudaMemcpyAsync(current_model_.data(), models_.data() + best_iter, sizeof(GpuModel),
-                               cudaMemcpyDeviceToDevice, stream));
-    int count = collect_inliers(current_model_.data(), match_count, inliers_, kInlierCount, stream);
-    for (int pass = 0; pass < cfg::kRefitPasses; ++pass) {
-        gather_inliers_kernel<<<blocks_for(count, kThreads), kThreads, 0, stream>>>(
-            src_points_.data(), dst_points_.data(), inliers_.data(), count,
-            inlier_src_.data(), inlier_dst_.data());
-        check_launch();
-        refit_kernel<<<1, 1, 0, stream>>>(inlier_src_.data(), inlier_dst_.data(), count,
-                                          refined_model_.data(), counters_.data() + kRefitStatus);
-        check_launch();
-        if (read_counter(kRefitStatus, stream) != kRefitOk) break;
-        const int refined = collect_inliers(refined_model_.data(), match_count, refined_inliers_,
-                                            kRefinedCount, stream);
-        if (refined < 4) break;
-        current_model_.swap(refined_model_);
-        inliers_.swap(refined_inliers_);
-        count = refined;
-    }
-    GpuModel model;
-    current_model_.download(&model, 1, stream);
-    CHECK_CUDA(cudaStreamSynchronize(stream));
-    for (int i = 0; i < 9; ++i) h.h[i] = model.h[i];
-    inlier_count = count;
-    return count >= 4;
-}
+}  // namespace
 
 void GpuBackend::warp_and_blend(const GpuImage& a, const GpuImage& b, const Homography3x3& h,
                                 BlendInfo* info, cudaStream_t stream, bool compact_seam) {
@@ -700,19 +360,15 @@ void GpuBackend::warp_and_blend(const GpuImage& a, const GpuImage& b, const Homo
     }
 }
 
-std::vector<Match> GpuBackend::download_matches(int count, cudaStream_t stream) const {
-    return matches_.to_host(count, stream);
-}
-
-std::vector<int> GpuBackend::download_inliers(int count, cudaStream_t stream) const {
-    return inliers_.to_host(count, stream);
-}
-
 void GpuBackend::download_panorama(ImageRGB& panorama, cudaStream_t stream) const {
     panorama.width = layout_.width;
     panorama.height = layout_.height;
     panorama.channels = 3;
     panorama.data.resize(static_cast<size_t>(layout_.width) * layout_.height * 3);
-    panorama_.download(panorama.data.data(), panorama.data.size(), stream);
+    copy_panorama_async(panorama.data.data(), stream);
     CHECK_CUDA(cudaStreamSynchronize(stream));
+}
+
+void GpuBackend::copy_panorama_async(uint8_t* host_pixels, cudaStream_t stream) const {
+    panorama_.download(host_pixels, static_cast<size_t>(layout_.width) * layout_.height * 3, stream);
 }

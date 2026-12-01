@@ -1,6 +1,6 @@
 #pragma once
-#include "hd_math.h"
-#include "pipeline_config.h"
+#include "core/hd_math.h"
+#include "core/pipeline_config.h"
 #include <cstddef>
 
 namespace hd {

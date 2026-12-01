@@ -1,5 +1,5 @@
 #pragma once
-#include "cuda_utils.cuh"
+#include "cuda/cuda_utils.cuh"
 #include <cstddef>
 #include <utility>
 #include <vector>

@@ -1,14 +1,28 @@
-#include "gpu_pipeline.cuh"
-#include "versions.h"
+#include "cuda/pipeline.cuh"
+#include "core/validation.h"
 #include <limits>
 
-bool V1Pipeline::run_v1(const ImageRGB& imgA, const ImageRGB& imgB, ImageRGB& panorama,
-                        StageTimings& timings, Homography3x3* outH, PipelineTrace* trace,
-                        bool compact_seam) {
+namespace {
+uint8_t* prepare_output(ImageRGB& image, const hd::CanvasLayout& layout) {
+    image.width = layout.width;
+    image.height = layout.height;
+    image.channels = 3;
+    image.data.resize(static_cast<size_t>(layout.width) * layout.height * 3);
+    return image.data.data();
+}
+
+uint8_t* prepare_output(PinnedPanorama& image, const hd::CanvasLayout& layout) {
+    image.resize(layout.width, layout.height);
+    return image.data();
+}
+}
+
+template <typename Panorama>
+bool CudaPipeline::run_gpu(const ImageRGB& imgA, const ImageRGB& imgB, Panorama& panorama,
+                         StageTimings& timings, Homography3x3* outH, PipelineTrace* trace,
+                         bool compact_seam) {
     timings = StageTimings{};
     if (trace) *trace = PipelineTrace{};
-    panorama.width = panorama.height = 0;
-    panorama.data.clear();
     for (const auto* image : {&imgA, &imgB}) {
         if (image->width <= 0 || image->height <= 0 || image->channels != 3 ||
             image->width > std::numeric_limits<int>::max() / 3 / image->height ||
@@ -64,10 +78,18 @@ bool V1Pipeline::run_v1(const ImageRGB& imgA, const ImageRGB& imgB, ImageRGB& pa
     blend_.start(stream);
     backend_.warp_and_blend(a_.image(), b_.image(), h, trace ? &trace->blend : nullptr, stream, compact_seam);
     blend_.stop(stream);
-    d2h_.start(stream);
-    backend_.download_panorama(panorama, stream);
-    d2h_.stop(stream);
-    timings.d2h_ms = d2h_.elapsed();
+    // Keep host allocation in end-to-end time, outside the transfer events for every GPU version.
+    auto* host_pixels = prepare_output(panorama, backend_.layout());
+    try {
+        d2h_.start(stream);
+        backend_.copy_panorama_async(host_pixels, stream);
+        d2h_.stop(stream);
+        timings.d2h_ms = d2h_.elapsed();
+    } catch (...) {
+        // An event failure after submission must not leave a pending write into the host buffer.
+        cudaStreamSynchronize(stream);
+        throw;
+    }
     timings.total_pipeline_ms = clock.stop();
     timings.h2d_ms = h2d_.elapsed();
     timings.stage1_preprocess_ms = preprocess_.elapsed();
@@ -93,4 +115,22 @@ bool V1Pipeline::run_v1(const ImageRGB& imgA, const ImageRGB& imgB, ImageRGB& pa
     }
     if (outH) *outH = h;
     return true;
+}
+
+bool CudaPipeline::run_pageable(const ImageRGB& imgA, const ImageRGB& imgB, ImageRGB& panorama,
+                               StageTimings& timings, Homography3x3* outH, PipelineTrace* trace,
+                               SeamDomain seam_domain) {
+    if (run_gpu(imgA, imgB, panorama, timings, outH, trace, seam_domain == SeamDomain::ImageAColumns))
+        return true;
+    panorama.width = panorama.height = 0;
+    panorama.data.clear();
+    return false;
+}
+
+bool CudaPipeline::run_pinned(const ImageRGB& imgA, const ImageRGB& imgB, PinnedPanorama& panorama,
+                             StageTimings& timings, Homography3x3* outH, SeamDomain seam_domain) {
+    if (run_gpu(imgA, imgB, panorama, timings, outH, nullptr, seam_domain == SeamDomain::ImageAColumns))
+        return true;
+    panorama.clear();
+    return false;
 }

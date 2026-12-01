@@ -1,8 +1,10 @@
-#include "../gpu_backend.cuh"
-#include "../versions.h"
-#include "../logging.h"
-#include "../stb_image.h"
-#include "../stb_image_write.h"
+#include "cuda/backend.cuh"
+#include "cuda/pinned_panorama.cuh"
+#include "cpu/pipeline.h"
+#include "core/validation.h"
+#include "core/logging.h"
+#include "third_party/stb_image.h"
+#include "third_party/stb_image_write.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -421,6 +423,43 @@ void check_compact_seam() {
     }
 }
 
+void check_pinned_panorama() {
+    constexpr int width = 129, height = 97;
+    std::vector<uint8_t> pixels(width * height * 3);
+    for (size_t i = 0; i < pixels.size(); ++i)
+        pixels[i] = static_cast<uint8_t>(i * 31);
+    DeviceBuffer<uint8_t> input;
+    input.upload(pixels, nullptr);
+    const GpuImage image{input.data(), width, height};
+    GpuBackend backend;
+    PinnedPanorama pinned;
+    const uint8_t* previous = nullptr;
+    size_t largest = 0;
+    for (double dx : {0.0, 31.5, -15.5, 0.0}) {
+        Homography3x3 h;
+        h.h[2] = dx;
+        backend.warp_and_blend(image, image, h, nullptr, nullptr, true);
+        ImageRGB expected;
+        backend.download_panorama(expected, nullptr);
+        pinned.resize(expected.width, expected.height);
+        const size_t bytes = expected.data.size();
+        if (bytes <= largest && pinned.data() != previous)
+            throw std::runtime_error("Pinned output did not reuse its allocation");
+        cudaPointerAttributes attributes{};
+        CHECK_CUDA(cudaPointerGetAttributes(&attributes, pinned.data()));
+        if (attributes.type != cudaMemoryTypeHost)
+            throw std::runtime_error("V3 panorama storage is not pinned host memory");
+        backend.copy_panorama_async(pinned.data(), nullptr);
+        CHECK_CUDA(cudaStreamSynchronize(nullptr));
+        if (pinned.width() != expected.width || pinned.height() != expected.height ||
+            std::memcmp(expected.data.data(), pinned.data(), bytes) != 0)
+            throw std::runtime_error("Pinned copy changed the panorama");
+        previous = pinned.data();
+        largest = std::max(largest, bytes);
+    }
+    log_message(LogLevel::Success) << "Pinned panorama copies and allocation reuse passed\n";
+}
+
 int run(const Options& options) {
     const ImageRGB a = load_rgb(options.left), b = load_rgb(options.right);
     log_message(LogLevel::Process) << "Backend test: A=" << a.width << 'x' << a.height << ", B=" << b.width
@@ -567,6 +606,10 @@ int main(int argc, char** argv) {
         }
         if (argc == 2 && std::string(argv[1]) == "--check-compact-seam") {
             check_compact_seam();
+            return 0;
+        }
+        if (argc == 2 && std::string(argv[1]) == "--check-pinned-panorama") {
+            check_pinned_panorama();
             return 0;
         }
         return run(parse(argc, argv));

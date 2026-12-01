@@ -20,7 +20,7 @@ STAGES = ['preprocess_ms', 'keypoint_ms', 'descriptor_ms', 'matching_ms', 'ransa
 
 def timing_metrics(version):
     names = STAGES + ['total_pipeline_ms']
-    if version in (1, 2):
+    if version > 0:
         names += ['h2d_ms', 'd2h_ms', 'gpu_stage_sum_ms']
     return names
 
@@ -120,8 +120,9 @@ def benchmark(root=ROOT, runs=5, warmup=1, version=0):
     summary = dict(timestamp_utc=datetime.now(timezone.utc).isoformat(),
                    machine=platform.platform(), processor=platform.processor(),
                    runs=runs, warmup=warmup, version=version,
-                   source_sha256={p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-                       for p in (root/'src').iterdir() if p.suffix in ['.cu', '.cpp', '.h', '.cuh']},
+                   source_sha256={p.relative_to(root / 'src').as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                       for p in sorted((root / 'src').rglob('*'))
+                       if p.is_file() and p.suffix in {'.cu', '.cpp', '.h', '.cuh'}},
                    selected_gpu_stages=STAGES, results=[])
     metrics = timing_metrics(version)
     summary['correctness'] = correctness(root, binary, out, version, runs, warmup)
@@ -175,7 +176,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--runs', type=int, default=5)
     parser.add_argument('--warmup', type=int, default=1)
-    parser.add_argument('--version', type=int, choices=[0, 1, 2], default=0)
+    parser.add_argument('--version', type=int, choices=range(4), default=0)
     args = parser.parse_args()
     report = benchmark(runs=args.runs, warmup=args.warmup, version=args.version)
     sys.exit(0 if all(r['success'] for r in report['results']) and report['correctness'].get('passed') else 1)

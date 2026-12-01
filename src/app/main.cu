@@ -1,11 +1,8 @@
 // Author: Nguyen Huu Khanh Hung - 23120271 (Member 3). Original CLI; stb I/O: MIT/public domain.
-#include "versions.h"
-#include "logging.h"
-#include "stb_image.h"
-#include "stb_image_write.h"
-#ifdef STITCH_CUDA
-#include "gpu_pipeline.cuh"
-#endif
+#include "versions/runner.h"
+#include "core/logging.h"
+#include "third_party/stb_image.h"
+#include "third_party/stb_image_write.h"
 #include <algorithm>
 #include <cctype>
 #include <fstream>
@@ -25,9 +22,9 @@ static const double StageTimings::* fields[] = {
     &StageTimings::h2d_ms, &StageTimings::d2h_ms, &StageTimings::gpu_stage_sum_ms};
 static constexpr int kCpuTimingFields = 7;
 static void usage(const char* name) {
-    std::cout << "Usage: " << name << " <left> <right> <output.png|jpg> --version 0|1|2\n"
+    std::cout << "Usage: " << name << " <left> <right> <output.png|jpg> --version 0|1|2|3\n"
         "  [--runs N] [--warmup N] [--save-h FILE] [--timings-csv FILE] [--dump-dir DIR]\n"
-        "V1 and V2 require a CUDA build. Runs default to 5; warmup defaults to 0.\n"
+        "V1, V2 and V3 require a CUDA build. Runs default to 5; warmup defaults to 0.\n"
         "--dump-dir writes blurred images, keypoints, descriptors, matches, inliers, H and blend data\n"
         "  from one extra untimed run; DIR must exist.\n"
         "H maps right (B) to left (A). Set NO_COLOR to disable colors.\n";
@@ -144,14 +141,14 @@ int main(int argc, char** argv) {
             const std::string value = argv[i];
             if (option == "--version") {
                 version = integer(value, 0);
-                if (version > 2) throw std::runtime_error("Supported versions are 0, 1 and 2");
+                if (version > 3) throw std::runtime_error("Supported versions are 0, 1, 2 and 3");
             } else if (option == "--runs") runs = integer(value, 1);
             else if (option == "--warmup") warmup = integer(value, 0);
             else if (option == "--save-h") h_path = value;
             else if (option == "--dump-dir") dump_dir = value;
             else csv_path = value;
         }
-        if (version < 0) throw std::runtime_error("--version 0, 1 or 2 is required");
+        if (version < 0) throw std::runtime_error("--version 0, 1, 2 or 3 is required");
 #ifndef STITCH_CUDA
         if (version > 0) throw std::runtime_error("GPU versions require a CUDA build (make cuda or tools/build.py --cuda)");
 #endif
@@ -174,26 +171,17 @@ int main(int argc, char** argv) {
             << ", B=" << b.width << 'x' << b.height << ", runs=" << runs
             << ", warmup=" << warmup << '\n';
         if (runs < 5) log_message(LogLevel::Warn) << "Use --runs 5 or more for the report\n";
-        ImageRGB panorama;
+        VersionRunner runner(version);
         Homography3x3 h;
-#ifdef STITCH_CUDA
-        std::unique_ptr<V1Pipeline> gpu(version > 0 ? new V1Pipeline() : nullptr);
-#endif
-        const auto run = [&](ImageRGB& result, StageTimings& time, Homography3x3* matrix, PipelineTrace* trace) {
-#ifdef STITCH_CUDA
-            if (gpu) return gpu->run_v1(a, b, result, time, matrix, trace, version == 2);
-#endif
-            return run_v0(a, b, result, time, matrix, trace);
-        };
         std::vector<StageTimings> samples;
         for (int i = 0; i < warmup; ++i) {
             StageTimings ignored;
-            if (!run(panorama, ignored, &h, nullptr)) throw std::runtime_error("Warmup failed");
+            if (!runner.run(a, b, ignored, &h)) throw std::runtime_error("Warmup failed");
         }
         for (int i = 0; i < runs; ++i) {
             log_message(LogLevel::Process) << "Run " << i + 1 << '/' << runs << '\n';
             StageTimings time;
-            if (!run(panorama, time, &h, nullptr))
+            if (!runner.run(a, b, time, &h))
                 throw std::runtime_error("V" + std::to_string(version) + " pipeline failed");
             samples.push_back(time);
         }
@@ -201,8 +189,7 @@ int main(int argc, char** argv) {
             log_message(LogLevel::Process) << "Trace run (untimed) -> " << dump_dir << '\n';
             PipelineTrace trace;
             StageTimings ignored;
-            ImageRGB traced;
-            if (!run(traced, ignored, nullptr, &trace))
+            if (!runner.run(a, b, ignored, nullptr, &trace))
                 throw std::runtime_error("Trace run failed");
             write_trace(dump_dir, trace);
         }
@@ -217,11 +204,12 @@ int main(int argc, char** argv) {
             std::cout << std::left << std::setw(26) << names[f] << std::right
                 << std::setw(12) << sum / runs << std::setw(14) << minimum << '\n';
         }
-        int saved = extension == ".png"
-            ? stbi_write_png(output.c_str(), panorama.width, panorama.height, 3,
-                             panorama.data.data(), panorama.width * 3)
-            : stbi_write_jpg(output.c_str(), panorama.width, panorama.height, 3,
-                             panorama.data.data(), 95);
+        const PanoramaView panorama = runner.output();
+        const int width = panorama.width, height = panorama.height;
+        const uint8_t* pixels = panorama.pixels;
+        const int saved = extension == ".png"
+            ? stbi_write_png(output.c_str(), width, height, 3, pixels, width * 3)
+            : stbi_write_jpg(output.c_str(), width, height, 3, pixels, 95);
         if (!saved) throw std::runtime_error("Cannot save panorama: " + output);
         if (!h_path.empty()) write_h(h_path, h);
         if (!csv_path.empty()) {
@@ -236,8 +224,7 @@ int main(int argc, char** argv) {
             }
             check_stream(file, csv_path);
         }
-        log_message(LogLevel::Success) << "Saved " << output << " ("
-            << panorama.width << 'x' << panorama.height << ")\n";
+        log_message(LogLevel::Success) << "Saved " << output << " (" << width << 'x' << height << ")\n";
         return 0;
     } catch (const std::exception& error) {
         log_message(LogLevel::Error) << error.what() << '\n';

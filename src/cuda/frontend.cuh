@@ -1,6 +1,6 @@
 #pragma once
-#include "frontend_math.h"
-#include "gpu_backend.cuh"
+#include "core/frontend_math.h"
+#include "cuda/backend.cuh"
 
 struct GpuFrontendImage {
     GpuImage image() const { return {rgb.data(), width, height}; }

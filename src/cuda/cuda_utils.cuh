@@ -1,6 +1,6 @@
 // Author: Nguyen Huu Khanh Hung - 23120271 (Member 3). Original CUDA utilities, NVIDIA Runtime API.
 #pragma once
-#include "logging.h"
+#include "core/logging.h"
 #ifdef __CUDACC__
 #include <cuda_runtime.h>
 #include <stdexcept>

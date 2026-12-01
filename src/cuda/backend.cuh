@@ -1,7 +1,7 @@
 #pragma once
-#include "common.h"
-#include "device_buffer.cuh"
-#include "hd_backend.h"
+#include "core/common.h"
+#include "cuda/device_buffer.cuh"
+#include "core/hd_backend.h"
 #include <vector>
 
 struct GpuFeatures {
@@ -50,6 +50,8 @@ public:
     std::vector<Match> download_matches(int count, cudaStream_t stream) const;
     std::vector<int> download_inliers(int count, cudaStream_t stream) const;
     void download_panorama(ImageRGB& panorama, cudaStream_t stream) const;
+    // The caller owns the RGB buffer and waits on stream before reading or releasing it.
+    void copy_panorama_async(uint8_t* host_pixels, cudaStream_t stream) const;
 
     const Match* matches() const { return matches_.data(); }
     const uint8_t* panorama() const { return panorama_.data(); }

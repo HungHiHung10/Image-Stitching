@@ -10,9 +10,9 @@
 // 3. Hartley, R., & Zisserman, A. (2003). Multiple View Geometry in Computer Vision.
 // ============================================================================
 
-#include "versions.h"
-#include "logging.h"
-#include "hd_backend.h"
+#include "cpu/pipeline.h"
+#include "core/logging.h"
+#include "core/hd_backend.h"
 #include <cmath>
 #include <algorithm>
 #include <cstring>

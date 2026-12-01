@@ -1,5 +1,5 @@
 #pragma once
-#include "pipeline_config.h"
+#include "core/pipeline_config.h"
 #include <cmath>
 
 struct GaussianWeights {

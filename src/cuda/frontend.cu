@@ -1,6 +1,6 @@
-#include "gpu_frontend.cuh"
+#include "cuda/frontend.cuh"
 #define STITCH_DEVICE_BRIEF_PATTERN
-#include "brief_pattern.h"
+#include "core/brief_pattern.h"
 #undef STITCH_DEVICE_BRIEF_PATTERN
 #include <cub/device/device_radix_sort.cuh>
 #include <algorithm>

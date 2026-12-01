@@ -1,4 +1,4 @@
-#include "../src/pipeline_config.h"
+#include "../src/core/pipeline_config.h"
 #include <algorithm>
 #include <cstdio>
 #include <random>

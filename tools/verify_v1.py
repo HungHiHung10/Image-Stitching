@@ -1,4 +1,4 @@
-"""Compare V0 and V1 stage dumps, homographies and PNGs on identical inputs."""
+"""Compare stitch versions' stage dumps, homographies and PNGs on identical inputs."""
 import argparse
 import json
 import os
@@ -24,12 +24,16 @@ def compare_case(binary, left, right, output, ground_truth=None, reference=0, ca
     for version, folder in ((reference, ref), (candidate, actual)):
         folder.mkdir(parents=True)
         run = subprocess.run([str(binary), str(left), str(right), str(folder / 'panorama.png'),
+                              '--save-h', str(folder / 'measured_H.txt'),
                               '--version', str(version), '--runs', '1', '--dump-dir', str(folder)],
                              env=ENV, capture_output=True, text=True)
         if run.returncode:
             return {'passed': False, 'error': f'V{version}: {run.stderr.strip() or run.stdout.strip()}'}
 
     mismatches = [name for name in EXACT_FILES if (ref / name).read_bytes() != (actual / name).read_bytes()]
+    h_ref, h_actual = [(folder / 'measured_H.txt').read_bytes() for folder in (ref, actual)]
+    if h_ref != (ref / 'H.txt').read_bytes() or h_actual != (actual / 'H.txt').read_bytes():
+        mismatches.append('measured_H vs trace H')
     a_blend, b_blend = [json.loads((folder / 'blend.json').read_text()) for folder in (ref, actual)]
     mismatches += [name for name in BLEND_FIELDS if a_blend[name] != b_blend[name]]
     for name in ('gain', 'bias', 'overlap_mae'):
@@ -38,8 +42,8 @@ def compare_case(binary, left, right, output, ground_truth=None, reference=0, ca
 
     with Image.open(right) as img:
         w, h = img.size
-    homography = read_h(actual / 'H.txt')
-    proj_mean, proj_max = projection_error(read_h(ref / 'H.txt'), homography, w, h)
+    homography = read_h(actual / 'measured_H.txt')
+    proj_mean, proj_max = projection_error(read_h(ref / 'measured_H.txt'), homography, w, h)
     with Image.open(ref / 'panorama.png') as a_img, Image.open(actual / 'panorama.png') as b_img:
         same_canvas = a_img.size == b_img.size
         pixel_max = None
@@ -59,8 +63,8 @@ def compare_case(binary, left, right, output, ground_truth=None, reference=0, ca
         mean, peak = projection_error(read_h(ground_truth), homography, w, h)
         result.update(ground_truth_mean_px=mean, ground_truth_max_px=peak)
         result['passed'] &= mean <= 1.0
-    if reference == 1 and candidate == 2:
-        result['passed'] &= pixel_max == 0 and (ref / 'H.txt').read_bytes() == (actual / 'H.txt').read_bytes()
+    if reference > 0:
+        result['passed'] &= pixel_max == 0 and h_ref == h_actual
     result['seam_used'] = b_blend['seam_used']
     return result
 
@@ -100,8 +104,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', type=Path, default=ROOT / ('stitch.exe' if os.name == 'nt' else 'stitch'))
     parser.add_argument('--report', type=Path)
-    parser.add_argument('--reference', type=int, choices=(0, 1), default=0)
-    parser.add_argument('--candidate', type=int, choices=(1, 2), default=1)
+    parser.add_argument('--reference', type=int, choices=(0, 1, 2), default=0)
+    parser.add_argument('--candidate', type=int, choices=(1, 2, 3), default=1)
     args = parser.parse_args()
     if args.reference >= args.candidate:
         parser.error('candidate must be newer than reference')

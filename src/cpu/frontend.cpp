@@ -10,9 +10,9 @@
 // 3. ITU-R Recommendation BT.601: Studio encoding parameters of digital television.
 // ============================================================================
 
-#include "versions.h"
-#include "brief_pattern.h"
-#include "frontend_math.h"
+#include "cpu/pipeline.h"
+#include "core/brief_pattern.h"
+#include "core/frontend_math.h"
 #include <cmath>
 #include <algorithm>
 #include <cstring>
