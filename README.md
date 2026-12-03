@@ -48,11 +48,12 @@ python tools/build.py --cpu
 
 Mở [Group22_Final.ipynb](notebooks/Group22_Final.ipynb) để đo V0/V1/V2/V3
 trong cùng một phiên GPU, xem ảnh ghép và lưu báo cáo đối chiếu, timing và
-trace Nsight Systems. Chọn GPU và bấm **Run all**. Notebook ưu tiên
-`/content/Group22_Final_Inputs.zip` nếu đã upload. Nếu chưa, Colab tìm gói trong
-`/content/drive/Othercomputers/My Laptop/image-stitching/dist/` sau khi kết nối Drive.
-ZIP chứa mã nguồn và dataset của phiên chạy. Sau khi sửa mã hoặc công cụ, tạo lại
-ZIP bằng `python tools/package_final_inputs.py`.
+trace Nsight Systems. Giải nén gói nộp vào `/content/image-stitching`
+sao cho `src/`, `tools/` và `dataset/` nằm cùng cấp, rồi chọn GPU và bấm
+**Run all**. Để chạy từ bản đồng bộ, notebook tìm project ở
+`/content/drive/Othercomputers/My Laptop/image-stitching` sau khi kết nối Drive.
+Notebook sao chép mã và dữ liệu sang thư mục làm việc trong `/content`.
+Tạo lại gói nộp bằng `python tools/package_final_inputs.py`.
 
 V1 chạy cả sáu stage qua `--version 1`. CPU đọc và ghi ảnh, quản lý buffer, kiểm tra
 điều kiện chạy và nhận các số đếm phục vụ điều phối. Dùng Colab GPU T4 với CUDA

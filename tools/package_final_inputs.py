@@ -1,4 +1,4 @@
-"""Package the checked-out code and benchmark inputs for one Colab upload."""
+"""Package the checked-out code, notebook and data for extraction on Colab."""
 
 import argparse
 import hashlib
@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def package(dataset, output):
     if dataset.resolve() == output.resolve():
         raise ValueError("Choose a different path for the Colab package.")
-    files = [ROOT / name for name in ("README.md", "requirements.txt", "team.json")]
+    files = [ROOT / name for name in ("README.md", "requirements.txt", "team.json",
+                                      "notebooks/Group22_Final.ipynb")]
     for folder in ("src", "tools"):
         files.extend(path for path in (ROOT / folder).rglob("*")
                      if path.is_file()
