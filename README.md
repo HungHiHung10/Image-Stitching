@@ -1,134 +1,142 @@
-# Nhóm 22 – phần việc thành viên 3
+# Nhóm 22 — Ghép ảnh panorama bằng CUDA
 
-Báo cáo Final và benchmark V0–V3 nằm trong [notebooks/Group22_Final.ipynb](notebooks/Group22_Final.ipynb). Notebook Midterm và thí nghiệm V2 nằm trong [notebooks/experiments/](notebooks/experiments/).
+Đồ án CSC14120 — Lập trình song song. Chương trình ghép hai ảnh RGB có vùng chồng lấp thành một panorama. Pipeline gồm sáu bước: chuyển mức xám và lọc Gaussian, phát hiện điểm đặc trưng FAST, mô tả BRIEF, đối sánh Hamming, ước lượng homography bằng RANSAC, và biến đổi hình học kết hợp hòa trộn ảnh.
 
-## Cấu trúc mã nguồn
+Xem [notebook báo cáo Final](notebooks/Group22_Final.ipynb) để đọc phương pháp, kết quả kiểm chứng, bảng thời gian, biểu đồ tăng tốc và ảnh ghép. Notebook lưu sẵn kết quả từ phiên Colab Tesla T4.
 
-- `src/app/` xử lý CLI, ảnh đầu vào/đầu ra và báo timing.
-- `src/versions/` có điểm vào riêng cho từng phiên bản. `runner.cu` chọn điểm vào theo `--version`.
-- `src/core/` giữ kiểu dữ liệu, cấu hình, toán và kiểm tra dùng chung.
-- `src/cpu/` triển khai V0. `src/cuda/` giữ pipeline V1–V3 và các stage frontend, matching, homography, warp/blend.
-- `src/third_party/` chứa thư viện đọc và ghi ảnh stb. `src/tests/` chứa các kiểm thử CUDA.
+## Thành viên
 
-| Phiên bản | Điểm vào | Cách chạy |
+| Thành viên | MSSV | Đóng góp chính |
 | --- | --- | --- |
-| V0 | [v0.cu](src/versions/v0.cu) | CPU tuần tự |
-| V1 | [v1.cu](src/versions/v1.cu) | CUDA, seam toàn canvas, bộ nhớ pageable |
-| V2 | [v2.cu](src/versions/v2.cu) | CUDA, seam thu hẹp, bộ nhớ pageable |
-| V3 | [v3.cu](src/versions/v3.cu) | CUDA, seam thu hẹp, bộ nhớ pinned cho lượt đo |
+| Trần Nguyễn Minh Quân | 23120342 | Backend tuần tự và backend CUDA V1 cho ba bước đối sánh, homography và warp/blend. |
+| Vũ Trần Phúc | 23120333 | Frontend V0, chuẩn hóa thứ tự keypoint và mẫu BRIEF, tối ưu miền tìm đường nối ở V2. |
+| Nguyễn Hữu Khánh Hưng | 23120271 | Chuẩn bị dữ liệu, triển khai CUDA frontend V1 và tích hợp pipeline, xây dựng CLI và công cụ kiểm chứng, tối ưu D2H ở V3, tổng hợp benchmark và báo cáo. |
 
-## Chạy tại máy
+## Các phiên bản
 
-```powershell
+| `--version` | Triển khai | Điểm vào |
+| --- | --- | --- |
+| `0` | Sáu bước chạy tuần tự trên CPU. Dùng làm mốc đối chiếu. | [`v0.cu`](src/versions/v0.cu) |
+| `1` | Sáu bước xử lý ảnh chạy trên GPU. Khi bật seam, miền tìm đường nối bao phủ toàn bộ chiều rộng canvas. Panorama được sao chép về RAM pageable. | [`v1.cu`](src/versions/v1.cu) |
+| `2` | Kế thừa V1 và thu hẹp miền tìm đường nối vào dải cột có thể thuộc ảnh A. Các ca dùng feather giữ nguyên luồng xử lý. | [`v2.cu`](src/versions/v2.cu) |
+| `3` | Kế thừa V2, sao chép panorama về RAM ghim trang và tái sử dụng buffer giữa các lượt đo nếu còn đủ dung lượng. | [`v3.cu`](src/versions/v3.cu) |
+
+## Môi trường
+
+| Chế độ | Yêu cầu |
+| --- | --- |
+| V0 trên CPU | Python 3 và `g++` hỗ trợ C++14. Trên Windows, thêm `g++` vào `PATH`. |
+| V1–V3 trên GPU | GPU NVIDIA, driver tương thích với CUDA Toolkit, `nvcc` và trình biên dịch host hỗ trợ C++17. Cấu hình đã chạy benchmark là Tesla T4 với 15 GiB VRAM, CUDA Toolkit 13.0 (`nvcc` 13.0.88), kiến trúc `sm_75`. |
+| Benchmark và notebook | Cài thư viện Python trong [`requirements.txt`](requirements.txt). Notebook Colab cũng cài các thư viện còn thiếu mà nó sử dụng. GNU Make dùng cho kiểm thử backend. Nsight Systems (`nsys`) dùng để thu trace CUDA. |
+
+Dung lượng RAM và VRAM sử dụng tăng theo kích thước ảnh đầu vào và canvas đầu ra. CUDA Toolkit cung cấp CUB cho bước sắp xếp keypoint. Mã nguồn đính kèm thư viện stb để đọc và ghi ảnh.
+
+## Dữ liệu
+
+Lấy ảnh từ [Google Drive của nhóm](https://drive.google.com/drive/folders/1KEfstxQ1an5bEngfaHfXl9wIdbXWo2wF?usp=sharing). Nếu dùng `Group22_Final_Dataset.zip`, giải nén vào thư mục dự án để `dataset/` nằm cùng cấp với `src/` và `tools/`.
+
+- `dataset/raw/` chứa bốn cặp ảnh gốc, đặt tên theo mẫu `indoor_left.<ext>`, `outdoor_left.<ext>`, `custom_left.<ext>`, `challenging_left.<ext>` và các tệp `right` tương ứng.
+- `dataset/prepared/` chứa bốn cặp ở mỗi kích thước `small` (1280 × 720), `medium` (1920 × 1080) và `large` (3840 × 2160). `manifest.json` ghi nguồn, SHA-256, vùng crop và kích thước.
+- `dataset/synthetic/` chứa cặp ảnh tổng hợp được tạo từ hai vùng crop của cùng một ảnh và ma trận tịnh tiến chuẩn `H_ground_truth.txt`. Phép kiểm chứng dùng chiều ánh xạ **ảnh phải B → ảnh trái A**.
+
+Nếu chỉ có ảnh gốc, đặt chúng vào `dataset/raw/`, giữ `dataset/synthetic/synthetic_GT.HEIC` đi kèm mã nguồn và chạy từ thư mục gốc của dự án.
+
+```bash
 python -m pip install -r requirements.txt
 python tools/prepare_dataset.py
-python tools/prepare_dataset.py --synthetic-only --procedural-synthetic
-python tools/build.py
 ```
 
-Nếu đã có đủ prepared/synthetic thì không cần chuẩn bị lại. Để đọc HEIC, cài `pillow-heif` bằng `requirements.txt`; không thêm thư mục chứa bản sao Pillow vào `sys.path` vì extension nhị phân phụ thuộc môi trường Python. `prepare_dataset.py` giữ nguyên ảnh raw và không ghi đè synthetic đã có. Nếu chỉ có một phần synthetic, script dừng để tránh phá dữ liệu.
+Nếu chỉ cần tạo một cặp tổng hợp để thử chương trình, dùng `python tools/prepare_dataset.py --synthetic-only --procedural-synthetic`. Benchmark trong báo cáo dùng bộ dữ liệu đã chuẩn bị kèm theo dự án.
 
-CLI trên Windows:
+## Chạy báo cáo trên Google Colab
+
+1. Giải nén `Group22_Final_Inputs.zip` vào `/content/image-stitching`. Thư mục đích cần có `src/`, `tools/`, `dataset/` và `notebooks/`.
+2. Mở [Group22_Final.ipynb](notebooks/Group22_Final.ipynb) trong Colab, chọn **Runtime → Change runtime type → GPU** rồi **Run all**.
+3. Nếu dùng thư mục dự án đã đồng bộ, notebook có thể đọc từ `/content/drive/Othercomputers/My Laptop/image-stitching` sau khi kết nối Drive. Với đường dẫn khác, đặt `PROJECT_DIR` trong ô thiết lập thành thư mục chứa `src/`, `tools/` và `dataset/`.
+
+Notebook sao chép mã và dữ liệu vào thư mục làm việc dưới `/content`, tự nhận diện kiến trúc GPU và biên dịch một binary cho cả bốn phiên bản. Ô cuối ghi `/content/Group22_Final_Results_<timestamp>.zip` gồm ảnh, timing CSV, báo cáo kiểm chứng, log và trace khi runtime có `nsys`.
+
+## Biên dịch và chạy bằng dòng lệnh
+
+Chạy các lệnh sau từ thư mục gốc của dự án. Chọn một cấu hình biên dịch.
+
+```bash
+# CPU, hỗ trợ V0
+python tools/build.py --cpu
+
+# CUDA, hỗ trợ V0–V3. sm_75 là kiến trúc của Tesla T4.
+python tools/build.py --cuda --arch sm_75
+```
+
+Thay `sm_75` bằng kiến trúc tương ứng khi chạy trên GPU khác. Bản CUDA bật `--fmad=false` để hạn chế sai lệch số học khi đối chiếu với V0. Nếu dùng Makefile trên Linux, chạy `make -C src cpu` hoặc `make -C src cuda CUDA_ARCH=sm_75`. Binary do Makefile tạo nằm ở `src/stitch`, còn `tools/build.py` tạo `stitch` hoặc `stitch.exe` ở thư mục gốc.
+
+### Ví dụ Linux hoặc Colab
+
+```bash
+mkdir -p outputs/example
+./stitch dataset/prepared/medium/site1_indoor_left.png \
+    dataset/prepared/medium/site1_indoor_right.png outputs/example/panorama.png \
+    --version 0 --runs 5 --warmup 1 \
+    --save-h outputs/example/H.txt --timings-csv outputs/example/timing.csv
+```
+
+### Ví dụ Windows PowerShell
 
 ```powershell
-.\stitch.exe dataset/prepared/medium/site1_indoor_left.png dataset/prepared/medium/site1_indoor_right.png outputs_v0/panorama_site1_indoor.png --version 0 --runs 5 --warmup 1 --save-h outputs_v0/H.txt --timings-csv outputs_v0/timing.csv
+New-Item -ItemType Directory -Force outputs/example | Out-Null
+.\stitch.exe dataset/prepared/medium/site1_indoor_left.png dataset/prepared/medium/site1_indoor_right.png outputs/example/panorama.png --version 0 --runs 5 --warmup 1 --save-h outputs/example/H.txt --timings-csv outputs/example/timing.csv
 ```
 
-Linux/Colab dùng `./stitch`. H luôn ánh xạ **right B → left A**. Mặc định warmup = 0; công cụ benchmark/notebook đặt warmup = 1 và runs = 5. Thư mục đầu ra phải tồn tại. CLI trả mã lỗi khi không ghép được hoặc không ghi được ảnh/H/CSV. `NO_COLOR=1` tắt ANSI; mặc định SUCCESS xanh, ERROR đỏ, WARN vàng, PROCESS trắng.
+Đổi `--version` thành `1`, `2` hoặc `3` khi đã biên dịch bản CUDA. CLI mặc định đo 5 lượt và warmup 0 lượt. Có thể dùng `--dump-dir <thư_mục>` để lưu ảnh làm mượt, keypoint, descriptor, match, inlier, homography và dữ liệu hòa trộn từ một lượt riêng ngoài timing. Tạo trước thư mục đầu ra và thư mục dump nếu dùng.
 
-V0 có thể biên dịch không cần GPU/CUDA:
+## Kiểm chứng và đo hiệu năng
+
+Với binary CUDA ở thư mục gốc, chạy bộ kiểm thử và benchmark trên cùng máy, cùng dữ liệu và cùng cấu hình warmup.
 
 ```bash
-python tools/build.py --cpu
-# Hoặc: cd src && make cpu
-# Có CUDA: cd src && make cuda
+make -C src test-backend CUDA_ARCH=sm_75
+./src/test_backend --check-errors
+./src/test_backend --check-compact-seam
+./src/test_backend --check-pinned-panorama
+
+for version in 0 1 2 3; do
+    python tools/benchmark.py --version "$version" --runs 5 --warmup 1 || exit 1
+done
+
+python tools/verify_v1.py --reference 0 --candidate 1 --report outputs_v1/verify_0_1.json
+python tools/verify_v1.py --reference 0 --candidate 2 --report outputs_v2/verify_0_2.json
+python tools/verify_v1.py --reference 1 --candidate 2 --report outputs_v2/verify_1_2.json
+python tools/verify_v1.py --reference 0 --candidate 3 --report outputs_v3/verify_0_3.json
+python tools/verify_v1.py --reference 2 --candidate 3 --report outputs_v3/verify_2_3.json
 ```
 
-## Thực nghiệm V0–V3 trên Colab
+`benchmark.py` chạy 12 cấu hình ảnh thật và một cặp synthetic cho mỗi phiên bản. `verify_v1.py` đối chiếu dữ liệu trung gian, homography và pixel đầu ra, đồng thời kiểm tra xử lý ca descriptor rỗng. Đường chạy xuất dữ liệu trung gian của V3 dùng RAM pageable. `check-pinned-panorama` kiểm tra riêng việc dùng RAM ghim trang, tái sử dụng buffer và bảo toàn pixel.
 
-Mở [Group22_Final.ipynb](notebooks/Group22_Final.ipynb) để đo V0/V1/V2/V3
-trong cùng một phiên GPU, xem ảnh ghép và lưu báo cáo đối chiếu, timing và
-trace Nsight Systems. Giải nén gói nộp vào `/content/image-stitching`
-sao cho `src/`, `tools/` và `dataset/` nằm cùng cấp, rồi chọn GPU và bấm
-**Run all**. Để chạy từ bản đồng bộ, notebook tìm project ở
-`/content/drive/Othercomputers/My Laptop/image-stitching` sau khi kết nối Drive.
-Notebook sao chép mã và dữ liệu sang thư mục làm việc trong `/content`.
-Tạo lại gói nộp bằng `python tools/package_final_inputs.py`.
+`total_pipeline_ms` đo từ hai ảnh RGB trong RAM tới panorama sẵn sàng trong RAM, bao gồm truyền ảnh từ host sang device (H2D) và truyền panorama về host (D2H) cho các bản GPU. Đọc và ghi tệp nằm ngoài thời gian này. Speedup của Vx so với V0 là thời gian V0 chia cho thời gian Vx trên cùng cấu hình đầu vào. Trace Nsight cung cấp số đo riêng cho các kernel và thao tác truyền dữ liệu.
 
-V1 chạy cả sáu stage qua `--version 1`. CPU đọc và ghi ảnh, quản lý buffer, kiểm tra
-điều kiện chạy và nhận các số đếm phục vụ điều phối. Dùng Colab GPU T4 với CUDA
-Toolkit và dữ liệu đã chuẩn bị như trên. Kiến trúc CUDA khác có thể chọn bằng
-`--arch` hoặc `CUDA_ARCH` của Makefile.
+## Kết quả đầu ra
+
+| Khi chạy | Kết quả |
+| --- | --- |
+| CLI | Panorama PNG hoặc JPEG. Ví dụ trên sinh thêm `H.txt` và `timing.csv` theo từng lượt đo. |
+| Benchmark | `outputs_v0/` đến `outputs_v3/` chứa panorama, ma trận H, CSV, log, `summary.json` và `timings_summary.csv`. |
+| Kiểm chứng | Báo cáo JSON theo từng ca khi có `--report`, kèm chẩn đoán khi sai lệch hoặc lỗi. |
+| Notebook Final | Bảng timing, speedup, gallery ảnh, minh họa ca thất bại và gói ZIP kết quả thực nghiệm. |
+
+## Cấu trúc mã nguồn và tài liệu
+
+- `src/app/` xử lý CLI, đọc ghi ảnh và xuất timing. `src/versions/` chọn pipeline theo số phiên bản.
+- `src/core/` giữ kiểu dữ liệu, cấu hình, toán và kiểm tra dùng chung. `src/cpu/` triển khai V0.
+- `src/cuda/` chứa frontend, matching, homography và warp/blend dùng chung cho V1–V3. `src/tests/` chứa các kiểm thử backend CUDA.
+- `src/third_party/` chứa thư viện stb. `tools/` chứa công cụ build, chuẩn bị dữ liệu, đo hiệu năng, kiểm chứng và đóng gói.
+- `notebooks/` chứa báo cáo Final. Trong repo, `notebooks/experiments/` lưu notebook Midterm và thí nghiệm V2. [`team.json`](team.json) ghi thông tin nhóm và nguồn dữ liệu.
+
+## Đóng gói và trình bày
+
+Từ thư mục gốc, đặt gói dữ liệu tại `dist/Group22_Final_Dataset.zip`, sau đó chạy lệnh dưới đây để tạo `dist/Group22_Final_Inputs.zip` từ mã nguồn, notebook và dữ liệu hiện tại.
 
 ```bash
-python tools/build.py --cuda --arch sm_75
-python tools/verify_v1.py --report outputs_v1/verification.json
-(cd src && make test-backend && ./test_backend --check-errors)
-python tools/benchmark.py --version 0 --warmup 1 --runs 5
-python tools/benchmark.py --version 1 --warmup 1 --runs 5
+python tools/package_final_inputs.py
 ```
 
-Công cụ kiểm tra đối chiếu đầu ra từng stage trên 12 cặp thật và một cặp synthetic.
-Nếu không đọc được HEIC, `python tools/prepare_dataset.py --synthetic-only --procedural-synthetic`
-tạo cặp ảnh tự sinh với homography tịnh tiến đã biết.
-
-Chạy hai benchmark trong cùng phiên Colab. Với mỗi cặp, lấy `total_pipeline_ms`
-của V0 chia cho V1 để tính speedup. Trường này đo từ ảnh RGB trong RAM đến panorama
-trong RAM. V1 đo sáu stage, H2D ảnh RGB và D2H panorama bằng CUDA events. Các lần
-đọc số đếm nhỏ thuộc thời gian của stage tương ứng. `gpu_stage_sum_ms` là tổng thời
-gian sáu stage. Có thể dùng CUDA trace trong Nsight Systems để đo riêng thời gian
-kernel. Buffer GPU tăng dung lượng khi cần và được dùng lại sau warmup. Khởi tạo
-stream và timer, đọc/ghi file và lần chạy thêm của `--dump-dir` nằm ngoài số đo
-benchmark.
-
-## V2 của Vũ Trần Phúc
-
-[Notebook V2 trên Colab](notebooks/experiments/Group22_V2_Colab.ipynb) chứa phần báo cáo, đối chiếu
-V2 với V0 và V1, cùng benchmark 12 cấu hình ảnh thật và cặp synthetic.
-Với `--version 2`, GPU tính bảng đường nối trên các cột có thể thuộc ảnh A.
-Notebook lưu kết quả từng cặp, thời gian stage 6 và thời gian toàn pipeline.
-
-## V3 · Tải panorama vào pinned host memory
-
-`--version 3` giữ pipeline và seam thu gọn của V2. Panorama được chép bằng
-`cudaMemcpyAsync` thẳng vào buffer cấp phát bằng `cudaMallocHost`. Buffer
-được dùng lại sau warmup và bộ ghi PNG/JPEG đọc trực tiếp sau khi CUDA event
-hoàn tất. Đây là thay đổi đích D2H, nên H2D và các kernel vẫn dùng đường V2.
-
-Ví dụ chạy V3 và đối chiếu với V2 từ thư mục dự án trên Linux/Colab:
-
-```bash
-python tools/build.py --cuda --arch sm_75
-./stitch dataset/prepared/small/site4_challenging_left.png dataset/prepared/small/site4_challenging_right.png panorama_v3.png --version 3 --warmup 1 --runs 5
-(cd src && make test-backend && ./test_backend --check-pinned-panorama)
-python tools/verify_v1.py --reference 2 --candidate 3 --report outputs_v3/verification.json
-python tools/benchmark.py --version 3 --warmup 1 --runs 5
-```
-
-So sánh bằng notebook trên cùng phiên GPU và cùng binary. V1–V3 dùng lại
-buffer đầu ra giữa các lượt đo và bắt đầu đo D2H sau khi vùng nhớ host sẵn
-sàng. End-to-end vẫn tính phần chuẩn bị vùng nhớ, kết thúc khi host đọc
-được ảnh, và bỏ thời gian ghi file. Notebook giữ số đo V0–V2 trước đó trong
-phụ lục và tạo bộ số đo mới cho V0–V3 khi chạy lại.
-
-## Dữ liệu và kết quả
-
-- 8 ảnh raw đặt phẳng theo mẫu `dataset/raw/<category>_<left|right>.<ext>`; category là `indoor`, `outdoor`, `custom` hoặc `challenging`.
-- 24 ảnh PNG: `dataset/prepared/{small,medium,large}/`; manifest ghi nguồn, SHA256, crop box và kiểm tra upscale.
-- `dataset/synthetic/`: fixture tự sinh với H dịch chuyển 320 px, seed cố định; provenance ghi rõ không phải tài nguyên môn học.
-- `outputs_v0/`: bốn panorama medium giữ toàn bộ canvas và bốn bản `*_cropped.png` để trình bày, CSV từng lần chạy, bảng tổng hợp, H, log, JSON ghi phần cứng/compiler/hash nguồn và biểu đồ. Crop nằm ngoài timing sáu stage và không thay đổi homography.
-- `team.json`: thông tin nhóm, vai trò, địa điểm và URL dataset. TV1: Trần Nguyễn Minh Quân; TV2: Vũ Trần Phúc; TV3: Nguyễn Hữu Khánh Hưng.
-- `dist/Group22_Midterm.zip`: notebook có output, src, tools và tài liệu hỗ trợ. `dist/Group22_Dataset.zip`: raw + prepared + synthetic. Dataset nằm ngoài ZIP mã nguồn theo yêu cầu link dataset trong đề.
-
-## Colab cho notebook Midterm
-
-Giải nén hai ZIP vào cùng `/content/Group22_Midterm`, mở notebook và Run all. Cell tải dataset trong notebook sẽ đồng bộ lại tám raw images từ [Google Drive nhóm](https://drive.google.com/drive/folders/1KEfstxQ1an5bEngfaHfXl9wIdbXWo2wF?usp=sharing) trước khi chuẩn bị dữ liệu; cần cài `gdown` (đã thêm vào `requirements.txt`). Hoặc đặt các thư mục/file tương ứng vào `MyDrive/Group22_Midterm`; sửa `DRIVE_PROJECT` trong setup cell rồi Run all để mount và copy project. Notebook biên dịch trực tiếp từ `src/`, không sinh bản sao thuật toán C++ trong cell.
-
-Kết quả lưu trong notebook Midterm thuộc phiên Windows. Notebook Final lưu số đo từ phiên Colab Tesla T4.
-
-## Các việc còn phụ thuộc nhóm
-
-1. Cung cấp synthetic pair chính thức từ môn học nếu được yêu cầu. Giữ đúng chiều H B→A; nếu GT là A→B thì nghịch đảo trước khi so sánh, cập nhật provenance và chạy lại notebook. Fixture dịch chuyển hiện tại chỉ kiểm tra tích hợp, không chứng minh trường hợp projective tổng quát.
-2. Upload `Group22_Dataset.zip` vào [Drive nhóm](https://drive.google.com/drive/folders/1KEfstxQ1an5bEngfaHfXl9wIdbXWo2wF?usp=sharing). Quyền tải công khai của thư mục raw đã được xác minh ngày 2026-10-21.
-3. Xác nhận phân loại `site2_outdoor`: ảnh tầng 2 tòa E hướng vào hành lang; `site4_challenging` hướng ra cây xanh. Chưa có chứng cứ việc đăng ký địa điểm với lớp. Không tự đổi nhãn thư mục hoặc khẳng định đã đạt tiêu chí đăng ký.
-4. TV1/TV2 duyệt các giới hạn V0: frontend BRIEF chưa bất biến xoay/tỷ lệ và global homography vẫn gây méo phối cảnh. Stage 6 đã có bù phơi sáng affine có điều kiện và adaptive seam, nhưng không thể phục hồi hình học sai do parallax. Ảnh canvas đầy đủ và bản crop trình bày đều được giữ để báo cáo trung thực các giới hạn này.
+Bản PDF lưu trữ có tên `Group22_Final_Report.pdf`. Video thuyết trình cần dùng liên kết YouTube ở chế độ **Không công khai (Unlisted)**. Liên kết video đang chờ nhóm bổ sung vào README và notebook.
