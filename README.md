@@ -33,7 +33,7 @@ Dung lượng RAM và VRAM sử dụng tăng theo kích thước ảnh đầu v�
 
 ## Dữ liệu
 
-Lấy ảnh từ [Google Drive của nhóm](https://drive.google.com/drive/folders/1KEfstxQ1an5bEngfaHfXl9wIdbXWo2wF?usp=sharing). Nếu dùng `Group22_Final_Dataset.zip`, giải nén vào thư mục dự án để `dataset/` nằm cùng cấp với `src/` và `tools/`.
+Dataset dùng trong báo cáo Final nằm trong thư mục `dataset/` của nhánh `v3`. Khi clone repo, dữ liệu nằm cùng cấp với `src/` và `tools/`.
 
 - `dataset/raw/` chứa bốn cặp ảnh gốc, đặt tên theo mẫu `indoor_left.<ext>`, `outdoor_left.<ext>`, `custom_left.<ext>`, `challenging_left.<ext>` và các tệp `right` tương ứng.
 - `dataset/prepared/` chứa bốn cặp ở mỗi kích thước `small` (1280 × 720), `medium` (1920 × 1080) và `large` (3840 × 2160). `manifest.json` ghi nguồn, SHA-256, vùng crop và kích thước.
@@ -50,11 +50,9 @@ Nếu chỉ cần tạo một cặp tổng hợp để thử chương trình, d�
 
 ## Chạy báo cáo trên Google Colab
 
-1. Giải nén `Group22_Final_Inputs.zip` vào `/content/image-stitching`. Thư mục đích cần có `src/`, `tools/`, `dataset/` và `notebooks/`.
-2. Mở [Group22_Final.ipynb](notebooks/Group22_Final.ipynb) trong Colab, chọn **Runtime → Change runtime type → GPU** rồi **Run all**.
-3. Với thư mục khác, đặt `PROJECT_DIR` trong ô thiết lập thành thư mục chứa `src/` và `tools/`. Nếu giải nén dataset riêng, đặt `DATASET_DIR` thành thư mục chứa trực tiếp `prepared/` và `synthetic/`. Nếu dùng Drive, kết nối Drive trước khi chọn đường dẫn.
+Mở [Group22_Final.ipynb](notebooks/Group22_Final.ipynb) trong Colab, chọn **Runtime → Change runtime type → GPU** rồi **Run all**. Notebook clone nhánh `v3` của repo GitHub vào thư mục làm việc mới, kiểm tra dataset đi kèm, biên dịch V0–V3 và chạy benchmark. Mã commit thực tế và SHA-256 của mã nguồn cùng dữ liệu được lưu trong `experiment/session.json`.
 
-Notebook sao chép mã và dữ liệu vào thư mục làm việc dưới `/content`, tự nhận diện kiến trúc GPU và biên dịch một binary cho cả bốn phiên bản. Ô cuối ghi `/content/Group22_Final_Results_<timestamp>.zip` gồm ảnh, timing CSV, báo cáo kiểm chứng, log và trace khi runtime có `nsys`.
+Ô cuối ghi `/content/Group22_Final_Results_<timestamp>.zip` gồm ảnh, timing CSV, báo cáo kiểm chứng, log và trace khi runtime có `nsys`.
 
 ## Biên dịch và chạy bằng dòng lệnh
 

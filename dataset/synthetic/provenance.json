@@ -1,0 +1,11 @@
+{
+  "kind": "local_heic_translation_fixture",
+  "source_file": "synthetic_GT.HEIC",
+  "direction": "B_right_to_A_left",
+  "official_course_pair": false,
+  "crop_width": 7006,
+  "crop_height": 3916,
+  "offset_px": 4204,
+  "overlap_ratio": 0.4,
+  "description": "Two crops generated from synthetic_GT.HEIC with 40% overlap (offset: 4204px)."
+}

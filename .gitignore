@@ -21,18 +21,17 @@ bin/
 *.swo
 .DS_Store
 
-# Dataset binaries are distributed through the public Drive link, not Git.
-# Keep the directory skeleton, documentation, and reproducibility manifest.
+# Track the inputs for the Final benchmark. Keep personal backup images out.
 dataset/raw/**
 !dataset/raw/.gitkeep
+!dataset/raw/*_left.HEIC
+!dataset/raw/*_right.HEIC
 dataset/prepared/**/*.png
 dataset/prepared/**/*.jpg
 dataset/prepared/**/*.jpeg
 dataset/synthetic/*.png
 dataset/synthetic/*.jpg
 dataset/synthetic/*.jpeg
-dataset/synthetic/H_ground_truth.txt
-dataset/synthetic/provenance.json
 dataset/backup/
 
 # Generated benchmark artifacts. The executed notebook already embeds the
@@ -47,6 +46,11 @@ outputs_v3/
 *.png
 *.jpg
 *.jpeg
+!dataset/prepared/*/site[1-4]_*_left.png
+!dataset/prepared/*/site[1-4]_*_right.png
+!dataset/synthetic/synthetic_left.png
+!dataset/synthetic/synthetic_right.png
+!dataset/synthetic/synthetic_scene.png
 output/
 tmp/
 .tools/
