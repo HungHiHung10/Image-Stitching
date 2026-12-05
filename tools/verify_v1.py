@@ -66,6 +66,7 @@ def compare_case(binary, left, right, output, ground_truth=None, reference=0, ca
     if reference > 0:
         result['passed'] &= pixel_max == 0 and h_ref == h_actual
     result['seam_used'] = b_blend['seam_used']
+    result.update({field: b_blend[field] for field in ('canvas_w', 'canvas_h', 'offset_x')})
     return result
 
 

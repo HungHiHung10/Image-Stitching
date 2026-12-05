@@ -87,6 +87,7 @@ def run(binary, left, right, output, runs, warmup, prefix, version=0):
     counts = list(map(int, keypoints[-1])) if keypoints else None
     return dict(success=True, runs=runs, warmup=warmup, command=command, blend=blend, descriptor_counts=counts,
         mean={k: float(np.mean([r[k] for r in samples])) for k in metrics},
+        median={k: float(np.median([r[k] for r in samples])) for k in metrics},
         min={k: float(min(r[k] for r in samples)) for k in metrics})
 
 def correctness(root, binary, out, version=0, runs=5, warmup=1):

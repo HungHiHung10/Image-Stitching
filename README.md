@@ -52,7 +52,7 @@ Nếu chỉ cần tạo một cặp tổng hợp để thử chương trình, d�
 
 1. Giải nén `Group22_Final_Inputs.zip` vào `/content/image-stitching`. Thư mục đích cần có `src/`, `tools/`, `dataset/` và `notebooks/`.
 2. Mở [Group22_Final.ipynb](notebooks/Group22_Final.ipynb) trong Colab, chọn **Runtime → Change runtime type → GPU** rồi **Run all**.
-3. Nếu dùng thư mục dự án đã đồng bộ, notebook có thể đọc từ `/content/drive/Othercomputers/My Laptop/image-stitching` sau khi kết nối Drive. Với đường dẫn khác, đặt `PROJECT_DIR` trong ô thiết lập thành thư mục chứa `src/`, `tools/` và `dataset/`.
+3. Với thư mục khác, đặt `PROJECT_DIR` trong ô thiết lập thành thư mục chứa `src/` và `tools/`. Nếu giải nén dataset riêng, đặt `DATASET_DIR` thành thư mục chứa trực tiếp `prepared/` và `synthetic/`. Nếu dùng Drive, kết nối Drive trước khi chọn đường dẫn.
 
 Notebook sao chép mã và dữ liệu vào thư mục làm việc dưới `/content`, tự nhận diện kiến trúc GPU và biên dịch một binary cho cả bốn phiên bản. Ô cuối ghi `/content/Group22_Final_Results_<timestamp>.zip` gồm ảnh, timing CSV, báo cáo kiểm chứng, log và trace khi runtime có `nsys`.
 
