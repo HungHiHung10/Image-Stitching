@@ -6,6 +6,8 @@ enum class SeamDomain { FullCanvas, ImageAColumns };
 
 class CudaPipeline {
 public:
+    explicit CudaPipeline(MatchingMode matching_mode) : matching_mode_(matching_mode) {}
+
     bool run_pageable(const ImageRGB& imgA, const ImageRGB& imgB, ImageRGB& panorama,
                       StageTimings& timings, Homography3x3* outH, PipelineTrace* trace,
                       SeamDomain seam_domain);
@@ -25,6 +27,7 @@ private:
         cudaStream_t value{};
     };
 
+    const MatchingMode matching_mode_;
     Stream stream_;
     GpuTimer h2d_, preprocess_, keypoints_, descriptors_, matching_, ransac_, blend_, d2h_;
     GpuFrontend frontend_;

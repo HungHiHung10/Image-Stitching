@@ -10,7 +10,7 @@ VersionRunner::VersionRunner(int version) {
         case 3: run_ = &VersionRunner::run_v3; pinned_output_ = true; break;
         default: throw std::invalid_argument("Unsupported version");
     }
-    cuda_.reset(new CudaPipeline());
+    cuda_.reset(new CudaPipeline(version == 1 ? MatchingMode::Global : MatchingMode::SharedTiles));
 #else
     throw std::invalid_argument("GPU versions require a CUDA build");
 #endif

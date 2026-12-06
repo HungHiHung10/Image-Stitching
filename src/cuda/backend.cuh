@@ -39,9 +39,12 @@ struct GpuExposureState {
     int use_seam;
 };
 
+enum class MatchingMode { Global, SharedTiles };
+
 class GpuBackend {
 public:
-    int match(const GpuFeatures& a, const GpuFeatures& b, cudaStream_t stream);
+    int match(const GpuFeatures& a, const GpuFeatures& b, cudaStream_t stream,
+              MatchingMode mode = MatchingMode::Global);
     bool estimate_homography(const GpuFeatures& a, const GpuFeatures& b, const Match* matches,
                              int match_count, Homography3x3& h, int& inlier_count, cudaStream_t stream);
     void warp_and_blend(const GpuImage& a, const GpuImage& b, const Homography3x3& h,

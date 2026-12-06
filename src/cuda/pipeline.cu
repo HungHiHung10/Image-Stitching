@@ -61,7 +61,7 @@ bool CudaPipeline::run_gpu(const ImageRGB& imgA, const ImageRGB& imgB, Panorama&
 
     const auto features_a = a_.features(), features_b = b_.features();
     matching_.start(stream);
-    const int count = backend_.match(features_a, features_b, stream);
+    const int count = backend_.match(features_a, features_b, stream, matching_mode_);
     matching_.stop(stream);
     log_message(LogLevel::Process) << "Mutual ratio matches: " << count << '\n';
     if (!check_match_count(count)) return false;

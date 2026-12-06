@@ -15,6 +15,31 @@ constexpr int kScanThreads = 1024;
 __global__ void match_forward_kernel(const Descriptor256* desc_a, int count_a,
                                      const Descriptor256* desc_b, int count_b,
                                      int* best_index, int* best_distance, int* second_distance) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= count_a) return;
+    const Descriptor256 query = desc_a[i];
+    int best = 256, second = 256, index = -1;
+    for (int j = 0; j < count_b; ++j)
+        hd::match_keep_top2(hd::hamming256(query.data, desc_b[j].data), j, best, second, index);
+    best_index[i] = index;
+    best_distance[i] = best;
+    second_distance[i] = second;
+}
+
+__global__ void match_reverse_kernel(const Descriptor256* desc_a, int count_a,
+                                     const Descriptor256* desc_b, int count_b, int* reverse_index) {
+    const int j = blockIdx.x * blockDim.x + threadIdx.x;
+    if (j >= count_b) return;
+    const Descriptor256 query = desc_b[j];
+    int best = 256, index = -1;
+    for (int i = 0; i < count_a; ++i)
+        hd::match_keep_best(hd::hamming256(query.data, desc_a[i].data), i, best, index);
+    reverse_index[j] = index;
+}
+
+__global__ void match_forward_tiled_kernel(const Descriptor256* desc_a, int count_a,
+                                     const Descriptor256* desc_b, int count_b,
+                                     int* best_index, int* best_distance, int* second_distance) {
     __shared__ Descriptor256 candidates[kThreads];
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     const bool has_query = i < count_a;
@@ -39,7 +64,7 @@ __global__ void match_forward_kernel(const Descriptor256* desc_a, int count_a,
     second_distance[i] = second;
 }
 
-__global__ void match_reverse_kernel(const Descriptor256* desc_a, int count_a,
+__global__ void match_reverse_tiled_kernel(const Descriptor256* desc_a, int count_a,
                                      const Descriptor256* desc_b, int count_b, int* reverse_index) {
     __shared__ Descriptor256 candidates[kThreads];
     const int j = blockIdx.x * blockDim.x + threadIdx.x;
@@ -95,7 +120,8 @@ int GpuBackend::read_counter(Counter slot, cudaStream_t stream) const {
     return value;
 }
 
-int GpuBackend::match(const GpuFeatures& a, const GpuFeatures& b, cudaStream_t stream) {
+int GpuBackend::match(const GpuFeatures& a, const GpuFeatures& b, cudaStream_t stream,
+                      MatchingMode mode) {
     if (a.count <= 0 || b.count <= 0) return 0;
     counters_.reserve(kCounterSlots);
     forward_index_.reserve(a.count);
@@ -105,13 +131,23 @@ int GpuBackend::match(const GpuFeatures& a, const GpuFeatures& b, cudaStream_t s
     matches_.reserve(a.count);
     reverse_index_.reserve(b.count);
 
-    match_forward_kernel<<<blocks_for(a.count, kThreads), kThreads, 0, stream>>>(
-        a.descriptors, a.count, b.descriptors, b.count,
-        forward_index_.data(), forward_best_.data(), forward_second_.data());
-    check_launch();
-    match_reverse_kernel<<<blocks_for(b.count, kThreads), kThreads, 0, stream>>>(
-        a.descriptors, a.count, b.descriptors, b.count, reverse_index_.data());
-    check_launch();
+    if (mode == MatchingMode::SharedTiles) {
+        match_forward_tiled_kernel<<<blocks_for(a.count, kThreads), kThreads, 0, stream>>>(
+            a.descriptors, a.count, b.descriptors, b.count,
+            forward_index_.data(), forward_best_.data(), forward_second_.data());
+        check_launch();
+        match_reverse_tiled_kernel<<<blocks_for(b.count, kThreads), kThreads, 0, stream>>>(
+            a.descriptors, a.count, b.descriptors, b.count, reverse_index_.data());
+        check_launch();
+    } else {
+        match_forward_kernel<<<blocks_for(a.count, kThreads), kThreads, 0, stream>>>(
+            a.descriptors, a.count, b.descriptors, b.count,
+            forward_index_.data(), forward_best_.data(), forward_second_.data());
+        check_launch();
+        match_reverse_kernel<<<blocks_for(b.count, kThreads), kThreads, 0, stream>>>(
+            a.descriptors, a.count, b.descriptors, b.count, reverse_index_.data());
+        check_launch();
+    }
     match_flag_kernel<<<blocks_for(a.count, kThreads), kThreads, 0, stream>>>(
         a.count, forward_index_.data(), forward_best_.data(), forward_second_.data(),
         reverse_index_.data(), cfg::kRatioThreshold, flags_.data());
