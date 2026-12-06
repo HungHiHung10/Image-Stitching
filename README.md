@@ -9,7 +9,7 @@ Xem [notebook báo cáo Final](notebooks/Group22_Final.ipynb) để đọc phư�
 | Thành viên | MSSV | Đóng góp chính |
 | --- | --- | --- |
 | Trần Nguyễn Minh Quân | 23120342 | Backend tuần tự và backend CUDA V1 cho ba bước đối sánh, homography và warp/blend. |
-| Vũ Trần Phúc | 23120333 | Frontend V0, chuẩn hóa thứ tự keypoint và mẫu BRIEF, tối ưu miền tìm đường nối ở V2. |
+| Vũ Trần Phúc | 23120333 | Frontend V0, chuẩn hóa thứ tự keypoint và mẫu BRIEF, tối ưu matching bằng shared memory ở V2. |
 | Nguyễn Hữu Khánh Hưng | 23120271 | Chuẩn bị dữ liệu, triển khai CUDA frontend V1 và tích hợp pipeline, xây dựng CLI và công cụ kiểm chứng, tối ưu D2H ở V3, tổng hợp benchmark và báo cáo. |
 
 ## Các phiên bản
@@ -18,7 +18,7 @@ Xem [notebook báo cáo Final](notebooks/Group22_Final.ipynb) để đọc phư�
 | --- | --- | --- |
 | `0` | Sáu bước chạy tuần tự trên CPU. Dùng làm mốc đối chiếu. | [`v0.cu`](src/versions/v0.cu) |
 | `1` | Sáu bước xử lý ảnh chạy trên GPU. Khi bật seam, miền tìm đường nối bao phủ toàn bộ chiều rộng canvas. Panorama được sao chép về RAM pageable. | [`v1.cu`](src/versions/v1.cu) |
-| `2` | Kế thừa V1 và thu hẹp miền tìm đường nối vào dải cột có thể thuộc ảnh A. Các ca dùng feather giữ nguyên luồng xử lý. | [`v2.cu`](src/versions/v2.cu) |
+| `2` | Kế thừa V1 và dùng shared memory để tái sử dụng descriptor khi tính Hamming. Miền seam vẫn bao phủ toàn bộ chiều rộng canvas. | [`v2.cu`](src/versions/v2.cu) |
 | `3` | Kế thừa V2, sao chép panorama về RAM ghim trang và tái sử dụng buffer giữa các lượt đo nếu còn đủ dung lượng. | [`v3.cu`](src/versions/v3.cu) |
 
 ## Môi trường
