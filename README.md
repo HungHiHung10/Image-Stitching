@@ -17,9 +17,9 @@ Xem [notebook báo cáo Final](notebooks/Group22_Final.ipynb) để đọc phư�
 | `--version` | Triển khai | Điểm vào |
 | --- | --- | --- |
 | `0` | Sáu bước chạy tuần tự trên CPU. Dùng làm mốc đối chiếu. | [`v0.cu`](src/versions/v0.cu) |
-| `1` | Sáu bước xử lý ảnh chạy trên GPU. Khi bật seam, miền tìm đường nối bao phủ toàn bộ chiều rộng canvas. Panorama được sao chép về RAM pageable. | [`v1.cu`](src/versions/v1.cu) |
-| `2` | Kế thừa V1 và dùng shared memory để tái sử dụng descriptor khi tính Hamming. Miền seam vẫn bao phủ toàn bộ chiều rộng canvas. | [`v2.cu`](src/versions/v2.cu) |
-| `3` | Kế thừa V2, sao chép panorama về RAM ghim trang và tái sử dụng buffer giữa các lượt đo nếu còn đủ dung lượng. | [`v3.cu`](src/versions/v3.cu) |
+| `1` | Sáu bước xử lý ảnh chạy trên GPU. Matching đọc descriptor từ global memory và panorama được sao chép về RAM pageable. | [`v1.cu`](src/versions/v1.cu) |
+| `2` | Kế thừa V1, thêm shared-memory tiling cho hai lượt matching Hamming để các thread trong cùng block tái sử dụng descriptor. | [`v2.cu`](src/versions/v2.cu) |
+| `3` | Kế thừa matching của V2, thêm pinned memory cho buffer nhận panorama trong bước D2H. Buffer được tái sử dụng giữa các lượt đo nếu còn đủ dung lượng. | [`v3.cu`](src/versions/v3.cu) |
 
 ## Môi trường
 
@@ -94,7 +94,6 @@ Với binary CUDA ở thư mục gốc, chạy bộ kiểm thử và benchmark t
 ```bash
 make -C src test-backend CUDA_ARCH=sm_75
 ./src/test_backend --check-errors
-./src/test_backend --check-compact-seam
 ./src/test_backend --check-pinned-panorama
 
 for version in 0 1 2 3; do
@@ -127,7 +126,7 @@ python tools/verify_v1.py --reference 2 --candidate 3 --report outputs_v3/verify
 - `src/core/` giữ kiểu dữ liệu, cấu hình, toán và kiểm tra dùng chung. `src/cpu/` triển khai V0.
 - `src/cuda/` chứa frontend, matching, homography và warp/blend dùng chung cho V1–V3. `src/tests/` chứa các kiểm thử backend CUDA.
 - `src/third_party/` chứa thư viện stb. `tools/` chứa công cụ build, chuẩn bị dữ liệu, đo hiệu năng, kiểm chứng và đóng gói.
-- `notebooks/` chứa báo cáo Final. Trong repo, `notebooks/experiments/` lưu notebook Midterm và thí nghiệm V2. [`team.json`](team.json) ghi thông tin nhóm và nguồn dữ liệu.
+- `notebooks/Group22_Final.ipynb` là báo cáo Final. `notebooks/experiments/` lưu các notebook từ những đợt thử nghiệm trước. [`team.json`](team.json) ghi thông tin nhóm và nguồn dữ liệu.
 
 ## Đóng gói và trình bày
 
