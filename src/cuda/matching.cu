@@ -15,12 +15,25 @@ constexpr int kScanThreads = 1024;
 __global__ void match_forward_kernel(const Descriptor256* desc_a, int count_a,
                                      const Descriptor256* desc_b, int count_b,
                                      int* best_index, int* best_distance, int* second_distance) {
+    __shared__ Descriptor256 candidates[kThreads];
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= count_a) return;
-    const Descriptor256 query = desc_a[i];
+    const bool has_query = i < count_a;
+    Descriptor256 query;
+    if (has_query) query = desc_a[i];
     int best = 256, second = 256, index = -1;
-    for (int j = 0; j < count_b; ++j)
-        hd::match_keep_top2(hd::hamming256(query.data, desc_b[j].data), j, best, second, index);
+    for (int start = 0; start < count_b; start += kThreads) {
+        const int tile_size = hd::min_of(kThreads, count_b - start);
+        if (threadIdx.x < tile_size) candidates[threadIdx.x] = desc_b[start + threadIdx.x];
+        // Threads without a query still load candidates and participate in both barriers.
+        __syncthreads();
+        if (has_query) {
+            for (int j = 0; j < tile_size; ++j)
+                hd::match_keep_top2(hd::hamming256(query.data, candidates[j].data),
+                                    start + j, best, second, index);
+        }
+        __syncthreads();
+    }
+    if (!has_query) return;
     best_index[i] = index;
     best_distance[i] = best;
     second_distance[i] = second;
@@ -28,12 +41,23 @@ __global__ void match_forward_kernel(const Descriptor256* desc_a, int count_a,
 
 __global__ void match_reverse_kernel(const Descriptor256* desc_a, int count_a,
                                      const Descriptor256* desc_b, int count_b, int* reverse_index) {
+    __shared__ Descriptor256 candidates[kThreads];
     const int j = blockIdx.x * blockDim.x + threadIdx.x;
-    if (j >= count_b) return;
-    const Descriptor256 query = desc_b[j];
+    const bool has_query = j < count_b;
+    Descriptor256 query;
+    if (has_query) query = desc_b[j];
     int best = 256, index = -1;
-    for (int i = 0; i < count_a; ++i)
-        hd::match_keep_best(hd::hamming256(query.data, desc_a[i].data), i, best, index);
+    for (int start = 0; start < count_a; start += kThreads) {
+        const int tile_size = hd::min_of(kThreads, count_a - start);
+        if (threadIdx.x < tile_size) candidates[threadIdx.x] = desc_a[start + threadIdx.x];
+        __syncthreads();
+        if (has_query) {
+            for (int i = 0; i < tile_size; ++i)
+                hd::match_keep_best(hd::hamming256(query.data, candidates[i].data), start + i, best, index);
+        }
+        __syncthreads();
+    }
+    if (!has_query) return;
     reverse_index[j] = index;
 }
 
