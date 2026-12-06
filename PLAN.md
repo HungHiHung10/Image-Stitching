@@ -630,27 +630,11 @@ bool gpu_warp_blend(const uint8_t* d_rgbA, int wA, int hA,
   - [ ] Có code và giải thích mapping thread/block trong notebook.
   - [ ] Có số đo V1 để chọn tối ưu cho V2.
 
-## B.5 M3 / M4 — Review
+## B.5 M3 / M4 — V2 và V3
 
-### Quyết định V2 của Vũ Trần Phúc
-
-Output T4 trong `Group22_V0_V1_Colab.ipynb` ghi nhận matching và warp/blend
-trung bình lần lượt 0,786 và 10,362 ms ở medium, 1,084 và 32,760 ms ở large.
-Theo điều kiện chọn tại assignment mục 6.1, V2 tập trung vào stage 6. V1
-duyệt toàn chiều rộng canvas khi tìm seam dù chi phí chỉ hợp lệ bên trong
-ảnh A. V2 giới hạn các cột của bảng chi phí, bảng hướng và hai hàng quy
-hoạch động vào miền có thể lấy mẫu A. Các ca feather là nhóm đối chứng.
-Đo lại V0/V1/V2 trong cùng phiên GPU trước khi kết luận về speedup.
-
-- [ ] **V2 (Phúc, thu hẹp miền tìm seam):**
-  - so match, H, toàn bộ seam và panorama với V1;
-  - kiểm tra canvas có offset lẻ ở cả hai chiều dịch và nhiều đường đồng chi phí;
-  - so stage 6 và end-to-end riêng cho các ca seam và feather trên Colab.
-- [ ] **V3 (Hưng, streams):**
-  - matching chờ đúng event của A và B;
-  - buffer/counter của A và B tách riêng;
-  - timing không cộng trùng phần chạy chồng lấp;
-  - chạy lặp nhiều lần để phát hiện race.
+- **V2 (Phúc, shared-memory matching):** Hai kernel Hamming nạp từng nhóm descriptor vào shared memory. Đánh giá bằng thời gian stage 4, end-to-end và đối chiếu V0/V1.
+- **V3 (Hưng, pinned memory):** Kế thừa matching của V2 và nhận panorama vào buffer RAM ghim trang. Đánh giá bằng D2H, end-to-end và đối chiếu V0/V2.
+- Xem số liệu Colab và chi tiết thực nghiệm trong [notebook Final](notebooks/Group22_Final.ipynb).
 
 ## B.6 M5 — Báo cáo, slide, video, vấn đáp
 

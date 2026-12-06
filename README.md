@@ -137,4 +137,4 @@ Từ thư mục gốc, đặt gói dữ liệu tại `dist/Group22_Final_Dataset
 python tools/package_final_inputs.py
 ```
 
-Bản PDF lưu trữ có tên `Group22_Final_Report.pdf`. Video thuyết trình cần dùng liên kết YouTube ở chế độ **Không công khai (Unlisted)**. Liên kết video đang chờ nhóm bổ sung vào README và notebook.
+Bản PDF lưu trữ: [Group22_Final_Report.pdf](Group22_Final_Report.pdf). Video thuyết trình cần dùng liên kết YouTube ở chế độ **Không công khai (Unlisted)**. Liên kết video đang chờ nhóm bổ sung vào README và notebook.
